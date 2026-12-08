@@ -4,6 +4,10 @@
 !.env.example
 .mcp.json
 
+# Local study guides
+/BACKEND_STUDY_GUIDE.md
+/FRONTEND_STUDY_GUIDE.md
+
 # Python
 __pycache__/
 *.py[cod]
