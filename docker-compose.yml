@@ -1,29 +1,31 @@
 # 本地基础设施编排：PostgreSQL 存关系数据，etcd/MinIO 为 Milvus 提供依赖；Redis 位于 optional profile。
 # 命名卷保留服务数据，停容器不等于删数据；默认示例口令与宿主机端口仅适合受控本地演示。
 # depends_on 约束启动顺序，不等于每个依赖都已完成业务就绪，客户端仍需正确报告不可用状态。
+name: repodesk
+
 services:
   postgres:
     image: pgvector/pgvector:pg16
-    container_name: devflow-ai-postgres
+    container_name: repodesk-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-devflow}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-devflow}
-      POSTGRES_DB: ${POSTGRES_DB:-devflow}
+      POSTGRES_USER: ${POSTGRES_USER:-repodesk}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-repodesk}
+      POSTGRES_DB: ${POSTGRES_DB:-repodesk}
     ports:
       - "5432:5432"
     volumes:
       - devflow_postgres_data:/var/lib/postgresql/data
       - ./scripts/init_pgvector.sql:/docker-entrypoint-initdb.d/01-init-pgvector.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-devflow} -d ${POSTGRES_DB:-devflow}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-repodesk} -d ${POSTGRES_DB:-repodesk}"]
       interval: 5s
       timeout: 5s
       retries: 10
 
   redis:
     image: redis:7-alpine
-    container_name: devflow-ai-redis
+    container_name: repodesk-redis
     restart: unless-stopped
     ports:
       - "6379:6379"
@@ -34,7 +36,7 @@ services:
     # Use the Docker Hub-compatible image because quay.io is unreachable behind the
     # current network. Bitnami runs the same etcd 3.5.18 protocol version.
     image: bitnamilegacy/etcd:3.5.18
-    container_name: devflow-ai-etcd
+    container_name: repodesk-etcd
     restart: unless-stopped
     environment:
       ALLOW_NONE_AUTHENTICATION: "yes"
@@ -49,7 +51,7 @@ services:
 
   minio:
     image: pgsty/silo:RELEASE.2026-09-16T00-00-00Z
-    container_name: devflow-ai-minio
+    container_name: repodesk-minio
     restart: unless-stopped
     environment:
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-minioadmin}
@@ -63,7 +65,7 @@ services:
 
   milvus:
     image: milvusdb/milvus:v2.5.4
-    container_name: devflow-ai-milvus
+    container_name: repodesk-milvus
     restart: unless-stopped
     command: ["milvus", "run", "standalone"]
     environment:
@@ -77,6 +79,10 @@ services:
       - minio
 
 volumes:
+  # 保留已有卷的 Compose 标签，实际卷名称由前缀决定。
   devflow_postgres_data:
+    name: ${REPODESK_VOLUME_PREFIX:-repodesk}_postgres_data
   devflow_etcd_data:
+    name: ${REPODESK_VOLUME_PREFIX:-repodesk}_etcd_data
   devflow_minio_data:
+    name: ${REPODESK_VOLUME_PREFIX:-repodesk}_minio_data

@@ -13,11 +13,11 @@ $backendDirectory = Join-Path $projectRoot "backend"
 $frontendDirectory = Join-Path $projectRoot "frontend"
 $dataDirectory = Join-Path $projectRoot ".data"
 $pythonPath = Join-Path $backendDirectory ".venv\Scripts\python.exe"
-$backendOutputLog = Join-Path $dataDirectory "devflow-backend.out.log"
-$backendErrorLog = Join-Path $dataDirectory "devflow-backend.err.log"
-$frontendOutputLog = Join-Path $dataDirectory "devflow-frontend.out.log"
-$frontendErrorLog = Join-Path $dataDirectory "devflow-frontend.err.log"
-$pidFile = Join-Path $dataDirectory "devflow-pids.json"
+$backendOutputLog = Join-Path $dataDirectory "repodesk-backend.out.log"
+$backendErrorLog = Join-Path $dataDirectory "repodesk-backend.err.log"
+$frontendOutputLog = Join-Path $dataDirectory "repodesk-frontend.out.log"
+$frontendErrorLog = Join-Path $dataDirectory "repodesk-frontend.err.log"
+$pidFile = Join-Path $dataDirectory "repodesk-pids.json"
 
 if (-not (Test-Path -LiteralPath $pythonPath -PathType Leaf)) {
     throw "backend/.venv is missing. Install backend/requirements.txt first."
@@ -147,7 +147,7 @@ try {
     }
     $pids | ConvertTo-Json | Set-Content -LiteralPath $pidFile -Encoding UTF8
 
-    Write-Host "DevFlow AI is running:"
+    Write-Host "RepoDesk is running:"
     Write-Host "  Frontend: http://127.0.0.1:$FrontendPort"
     Write-Host "  Backend:  http://127.0.0.1:$BackendPort"
     Write-Host "  API docs: http://127.0.0.1:$BackendPort/docs"

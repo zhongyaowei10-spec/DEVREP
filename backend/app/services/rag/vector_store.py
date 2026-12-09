@@ -44,6 +44,7 @@ def _as_uuid(value: uuid.UUID | str | None) -> uuid.UUID:
 
 
 def stable_source_id(repo_id: uuid.UUID | str, source_type: str, key: str) -> uuid.UUID:
+    # Keep stored document and vector IDs stable across the rename.
     return uuid.uuid5(uuid.NAMESPACE_URL, f"devflow:{repo_id}:{source_type}:{key}")
 
 

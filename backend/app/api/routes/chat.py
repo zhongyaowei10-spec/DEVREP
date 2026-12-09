@@ -1019,16 +1019,16 @@ def _build_conversation_tools(repo: Repository | None, conversation: Conversatio
             arguments["repo_id"] = str(repo.id)
         if conversation:
             arguments["conversation_id"] = str(conversation.id)
-        if tool_name == "devflow_search_evidence":
+        if tool_name == "repodesk_search_evidence":
             arguments.setdefault("query", input_data.get("message") or "")
         if context.get("evaluation_mode"):
             # The stdio server opens the production database. Run its same
             # handlers locally so evaluation writes stay in the trial database.
             memory = MemoryTools(db, repo, conversation)
             handler = {
-                "devflow_search_evidence": memory.search_evidence,
-                "devflow_get_thread_context": memory.get_thread_context,
-                "devflow_read_session_events": memory.read_session_events,
+                "repodesk_search_evidence": memory.search_evidence,
+                "repodesk_get_thread_context": memory.get_thread_context,
+                "repodesk_read_session_events": memory.read_session_events,
             }[tool_name]
             local = await handler(arguments, context)
             label = repo.full_name if repo else "全局"
@@ -1037,7 +1037,7 @@ def _build_conversation_tools(repo: Repository | None, conversation: Conversatio
             continuation = local.get("continuation")
         else:
             result = await mcp_client.call_tool(tool_name, arguments)
-            continuation = (result.get("_meta") or {}).get("devflow_session_continuation")
+            continuation = (result.get("_meta") or {}).get("repodesk_session_continuation")
         # 正文用于展示，续读位置保存在独立字段中，便于交给助手继续调用。
         text_parts = [
             str(item.get("text") or "")
@@ -1045,7 +1045,7 @@ def _build_conversation_tools(repo: Repository | None, conversation: Conversatio
             if isinstance(item, dict) and item.get("type") == "text"
         ]
         return {
-            "route": tool_name.replace("devflow_", ""),
+            "route": tool_name.replace("repodesk_", ""),
             "tool_calls": [{"tool_name": tool_name, "arguments": arguments, "status": "success"}],
             "answer": "\n".join(text_parts).strip(),
             "citations": [],
@@ -1053,13 +1053,13 @@ def _build_conversation_tools(repo: Repository | None, conversation: Conversatio
         }
 
     async def search_evidence_mcp(input_data: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
-        return await call_memory_mcp("devflow_search_evidence", input_data, context)
+        return await call_memory_mcp("repodesk_search_evidence", input_data, context)
 
     async def get_thread_context_mcp(input_data: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
-        return await call_memory_mcp("devflow_get_thread_context", input_data, context)
+        return await call_memory_mcp("repodesk_get_thread_context", input_data, context)
 
     async def read_session_events_mcp(input_data: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
-        return await call_memory_mcp("devflow_read_session_events", input_data, context)
+        return await call_memory_mcp("repodesk_read_session_events", input_data, context)
 
     async def list_workspace_files(input_data: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
         workspace_root = _workspace_root(repo)
@@ -1411,9 +1411,9 @@ def _build_conversation_tools(repo: Repository | None, conversation: Conversatio
         "report_agent.generate_weekly_report": generate_report,
         "safety_agent.classify_action_risk": check_safety,
         "workflow.run_engineering_review": run_engineering_workflow,
-        "devflow_search_evidence": search_evidence_mcp,
-        "devflow_get_thread_context": get_thread_context_mcp,
-        "devflow_read_session_events": read_session_events_mcp,
+        "repodesk_search_evidence": search_evidence_mcp,
+        "repodesk_get_thread_context": get_thread_context_mcp,
+        "repodesk_read_session_events": read_session_events_mcp,
     }
 
 

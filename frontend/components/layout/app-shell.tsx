@@ -1,33 +1,64 @@
-// 应用导航外壳：只负责全局入口和页面容器，不持有某个仓库的业务状态，避免路由间隐式共享数据。
-import Link from "next/link";
+"use client";
 
-const navItems = [
-  { href: "/", label: "Dashboard" },
-  { href: "/knowledge", label: "项目知识" },
-  { href: "/rag", label: "RAG 工作室" },
-  { href: "/repos", label: "Repos" },
-  { href: "/action-drafts", label: "Drafts" },
-  { href: "/workflow-runs", label: "Runs" },
-  { href: "/workspaces", label: "团队工作区" },
-  { href: "/reports", label: "研发周报" },
-  { href: "/code-graph", label: "Code Graph" },
-  { href: "/evals", label: "Evals" }
+import { BookOpen, Boxes, ClipboardList, Database, FileText, GitBranch, Network, PanelsTopLeft, Play, Users, FlaskConical } from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+
+const workspaceLinks = [
+  { href: "/knowledge", label: "项目知识", icon: BookOpen },
+  { href: "/repos", label: "仓库管理", icon: GitBranch },
+  { href: "/action-drafts", label: "操作草稿", icon: ClipboardList },
+  { href: "/workflow-runs", label: "工作流运行", icon: Play },
+  { href: "/workspaces", label: "团队工作区", icon: Users },
+  { href: "/reports", label: "研发周报", icon: FileText },
+  { href: "/code-graph", label: "代码图谱", icon: Network },
+  { href: "/rag", label: "RAG 工作室", icon: Database },
+  { href: "/evals", label: "评测", icon: FlaskConical }
 ];
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function WorkspaceBrand({ compact = false }: { compact?: boolean }) {
   return (
-    <main className="min-h-screen">
-      <div className="border-b border-line bg-white/85 px-4 py-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="mr-2 text-sm font-semibold text-ink">DevFlow AI</div>
-          {navItems.map((item) => (
-            <Link key={item.href} href={item.href} className="rounded-md px-3 py-1.5 text-sm text-slate-600 transition hover:bg-teal-50 hover:text-teal-800">
-              {item.label}
-            </Link>
-          ))}
-        </div>
-      </div>
-      <div className="w-full p-3">{children}</div>
-    </main>
+    <Link href="/" className="rd-brand" aria-label="RepoDesk 首页">
+      <span className="rd-brand-mark"><PanelsTopLeft size={17} aria-hidden="true" /></span>
+      {!compact && <span>RepoDesk</span>}
+    </Link>
+  );
+}
+
+export function WorkspaceLinks({ compact = false, includeOverview = false, includeKnowledge = true }: {
+  compact?: boolean;
+  includeOverview?: boolean;
+  includeKnowledge?: boolean;
+}) {
+  const pathname = usePathname();
+  const links = includeKnowledge ? workspaceLinks : workspaceLinks.filter(({ href }) => href !== "/knowledge");
+  const items = includeOverview ? [{ href: "/", label: "仓库概览", icon: Boxes }, ...links] : links;
+  return (
+    <nav className="rd-nav" aria-label="项目功能">
+      {items.map(({ href, label, icon: Icon }) => {
+        const active = pathname === href || (href !== "/" && pathname.startsWith(href + "/"));
+        return (
+          <Link key={href} href={href} className="rd-nav-item" aria-current={active ? "page" : undefined} aria-label={label} title={compact ? label : undefined}>
+            <Icon size={16} aria-hidden="true" />
+            {!compact && <span>{label}</span>}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  if (pathname === "/") return <main>{children}</main>;
+
+  return (
+    <div className="rd-page-shell">
+      <aside className="rd-rail rd-page-rail">
+        <WorkspaceBrand />
+        <WorkspaceLinks includeOverview />
+      </aside>
+      <main className="rd-page-content">{children}</main>
+    </div>
   );
 }

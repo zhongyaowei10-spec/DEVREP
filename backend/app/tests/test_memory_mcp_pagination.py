@@ -15,7 +15,7 @@ from app.services.agents.chat_agent import ChatAgent
 from app.services.mcp_client import StdioMcpClient
 
 
-TOOL = "devflow_read_session_events"
+TOOL = "repodesk_read_session_events"
 TAIL_MARKER = "SEALED-TAIL-7496"
 
 
@@ -53,7 +53,8 @@ def _next_offset(result: str) -> int:
 
 
 @pytest.mark.asyncio
-async def test_stdio_mcp_session_pages_reassemble_original(sealed_session) -> None:
+@pytest.mark.parametrize("prefix", ["repodesk", "devflow"])
+async def test_stdio_mcp_session_pages_reassemble_original(sealed_session, prefix) -> None:
     _, repo, conversation, session = sealed_session
     client = StdioMcpClient()
     tool = next(tool for tool in (await client.inspect_server())["tools"] if tool["name"] == TOOL)
@@ -68,14 +69,15 @@ async def test_stdio_mcp_session_pages_reassemble_original(sealed_session) -> No
         "session_id": str(session.id),
         "include_transcript": False,
     }
-    first_result = await client.call_tool(TOOL, arguments)
+    tool_name = f"{prefix}_read_session_events"
+    first_result = await client.call_tool(tool_name, arguments)
     first = first_result["content"][0]["text"]
     cursor = _next_offset(first)
     assert cursor == 8000
-    assert first_result["_meta"]["devflow_session_continuation"] == {
+    assert first_result["_meta"][f"{prefix}_session_continuation"] == {
         "session_id": str(session.id), "next_offset": cursor, "include_transcript": False,
     }
-    second_result = await client.call_tool(TOOL, {**arguments, "offset": cursor})
+    second_result = await client.call_tool(tool_name, {**arguments, "offset": cursor})
     second = second_result["content"][0]["text"]
     assert first.split("\n\n")[-1] + second.split("\n\n")[-1] == session.digest
     assert "next_offset" not in second

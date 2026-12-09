@@ -1,5 +1,5 @@
 "use client";
-// 主工作台：左侧仓库/会话，中间对话流，右侧 Issue/PR/CI/团队/记忆/Skill/图谱上下文。
+// 主工作台：仓库导航、研发待办与详情，以及共用当前仓库的 Agent 会话。
 // 学习顺序：DashboardPage 状态 -> load 系列拉取 -> askAgent/计划执行 -> SSE 事件 -> 页面下方各展示组件。
 // 按 repoId/实体 ID 建索引的状态用于区分不同对象；临时 draft 会话在第一次发送时才真正创建。
 // 只展示服务端可见步骤与工具结果，不读取模型隐藏思维；执行权限、安全确认和数据隔离由后端负责。
@@ -18,8 +18,11 @@ import {
   FileText,
   Folder,
   Gauge,
+  GitBranch,
   GitPullRequest,
+  LayoutGrid,
   ListTodo,
+  MessageSquare,
   Network,
   PanelLeftClose,
   PanelLeftOpen,
@@ -40,6 +43,7 @@ import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { apiDelete, apiGet, apiPost, apiPostStream, apiUpload } from "@/lib/api";
 import type { Repository } from "@/lib/types";
 import { FeedbackControls, type ChatFeedbackRecord } from "@/components/feedback-controls";
+import { WorkspaceBrand, WorkspaceLinks } from "@/components/layout/app-shell";
 
 type Issue = {
   id: string;
@@ -416,6 +420,7 @@ type WorkspaceSelection =
   | { type: "ci"; id: string };
 
 type WorkspaceItem = {
+  type: "issue" | "pr" | "ci";
   id: string;
   title: string;
   meta: string;
@@ -578,7 +583,7 @@ type PromptSuggestionState = {
   suggestions: string[];
   exclude: string[];
 };
-const workspaceTabs = ["Issue", "PR", "CI", "团队", "记忆&知识库", "技能&MCP", "图谱"] as const;
+const workspaceTabs = ["全部", "PR", "Issue", "CI", "团队", "记忆&知识库", "技能&MCP", "图谱"] as const;
 type WorkspaceTab = (typeof workspaceTabs)[number];
 
 const DRAFT_CONVERSATION_PREFIX = "draft:";
@@ -904,8 +909,10 @@ export default function DashboardPage() {
   const [runs, setRuns] = useState<WorkflowRun[]>([]);
   const [message, setMessage] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);  // 当前页面消息投影，完整原文仍以服务端历史为准
-  const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>("Issue");
-  const [workspaceWidth, setWorkspaceWidth] = useState(420);  // 右侧工作区宽度，单位像素
+  const [dashboardView, setDashboardView] = useState<"work" | "chat">("work");
+  const [isMobileRailExpanded, setIsMobileRailExpanded] = useState(false);
+  const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>("全部");
+  const [workspaceWidth, setWorkspaceWidth] = useState(420);
   const [workspaceQuery, setWorkspaceQuery] = useState("");
   const [workspaceStatus, setWorkspaceStatus] = useState("all");
   const [workspaceOwner, setWorkspaceOwner] = useState("all");
@@ -1703,7 +1710,7 @@ export default function DashboardPage() {
     const node = chatScrollRef.current;
     if (!node) return;
     node.scrollTo({ top: node.scrollHeight, behavior: loading ? "smooth" : "auto" });
-  }, [messages, loading]);
+  }, [messages, loading, dashboardView]);
 
   useEffect(() => {
     if (promptSuggestions.length === 0) {
@@ -1784,6 +1791,7 @@ export default function DashboardPage() {
 
   // 仓库和会话一起切换，后续拉取、发送都使用对应范围，避免拿旧会话 ID 继续对新仓库提问。
   async function selectConversation(repo: Repository, conversation: ProjectConversation) {
+    setDashboardView("chat");
     setSelectedRepoId(repo.id);
     setExpandedRepoIds((items) => ({ ...items, [repo.id]: true }));
     setSelectedConversationId(conversation.id);
@@ -1791,6 +1799,7 @@ export default function DashboardPage() {
   }
 
   async function addConversation(repo: Repository) {
+    setDashboardView("chat");
     setExpandedRepoIds((items) => ({ ...items, [repo.id]: true }));
     setSelectedRepoId(repo.id);
     setSelectedConversationId(makeDraftConversationId(repo.id));
@@ -2510,6 +2519,36 @@ export default function DashboardPage() {
   const selectedPr = selectedWorkspaceItem?.type === "pr" ? prs.find((item) => item.id === selectedWorkspaceItem.id) : undefined;
   const selectedRun = selectedWorkspaceItem?.type === "ci" ? runs.find((item) => item.id === selectedWorkspaceItem.id) : undefined;
   const hasWorkspaceDetail = Boolean(selectedIssue || selectedPr || selectedRun);
+  function openWorkItem(type: "issue" | "pr" | "ci", id: string) {
+    setSelectedWorkspaceItem({ type, id });
+    setDashboardView("work");
+    if (window.matchMedia("(max-width: 899px)").matches) {
+      window.requestAnimationFrame(() => document.getElementById("rd-item-detail")?.scrollIntoView({ block: "nearest" }));
+    }
+  }
+  const toIssueItem = (item: Issue): WorkspaceItem => ({
+    type: "issue", id: item.id, title: `#${item.number} ${item.title}`, meta: item.state,
+    detail: item.body, badges: item.labels, selected: selectedIssue?.id === item.id,
+    onClick: () => openWorkItem("issue", item.id)
+  });
+  const toPrItem = (item: PullRequest): WorkspaceItem => ({
+    type: "pr", id: item.id, title: `#${item.number} ${item.title}`, meta: item.merged_at ? "merged" : item.state,
+    detail: item.body, badges: [item.author, item.head_branch].filter(Boolean) as string[], selected: selectedPr?.id === item.id,
+    onClick: () => openWorkItem("pr", item.id)
+  });
+  const toRunItem = (item: WorkflowRun): WorkspaceItem => ({
+    type: "ci", id: item.id, title: item.name, meta: item.conclusion || item.status,
+    detail: item.logs_text, selected: selectedRun?.id === item.id,
+    onClick: () => openWorkItem("ci", item.id)
+  });
+  const allWorkItems = [
+    ...filteredPrs.filter((item) => item.state === "open" && !item.merged_at).map(toPrItem),
+    ...filteredIssues.filter((item) => item.state === "open").map(toIssueItem),
+    ...filteredRuns.filter((item) => item.conclusion === "failure").map(toRunItem)
+  ];
+  const taskCounts: Partial<Record<WorkspaceTab, number>> = {
+    全部: allWorkItems.length, PR: filteredPrs.length, Issue: filteredIssues.length, CI: filteredRuns.length
+  };
   const analysisModalIssue = analysisModalIssueId ? issues.find((item) => item.id === analysisModalIssueId) : undefined;
   const analysisModalPr = analysisModalPrId ? prs.find((item) => item.id === analysisModalPrId) : undefined;
   const analysisModalRun = analysisModalRunId ? runs.find((item) => item.id === analysisModalRunId) : undefined;
@@ -2519,60 +2558,77 @@ export default function DashboardPage() {
   );
 
   return (
-    <div
-      className="relative grid h-[calc(100vh-24px)] min-h-0 overflow-hidden rounded-lg border border-line bg-white/80 shadow-sm"
-      style={{ gridTemplateColumns: `${isSidebarCollapsed ? "56px" : "300px"} minmax(0,1fr)`, transition: "grid-template-columns 260ms ease" }}
-    >
-      <aside className="flex min-h-0 min-w-0 flex-col overflow-hidden border-r border-line bg-[#fbf7f2] transition-all duration-300">
-        <div className={`border-b border-line ${isSidebarCollapsed ? "p-2" : "p-4"}`}>
-          <div className={`flex items-center ${isSidebarCollapsed ? "flex-col gap-3" : "gap-3"}`}>
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-accent text-sm font-bold text-white">DF</div>
-            {!isSidebarCollapsed && (
-              <div className="min-w-0 flex-1">
-                <div className="text-sm font-semibold text-ink">DevFlow AI</div>
-                <div className="truncate text-xs text-slate-500">研发团队 PR / Issue 智能协作 Agent</div>
-              </div>
-            )}
+    <div className="rd-dashboard" data-collapsed={isSidebarCollapsed}>
+      <aside className="rd-rail rd-dashboard-rail" aria-label="仓库和会话" data-mobile-expanded={isMobileRailExpanded}>
+        <div className="rd-rail-header">
+          <div className="rd-rail-heading">
+            <WorkspaceBrand compact={isSidebarCollapsed} />
             <button
+              type="button"
               onClick={() => setIsSidebarCollapsed((value) => !value)}
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-line bg-white text-slate-600 transition hover:bg-teal-50"
+              className="rd-rail-icon"
+              aria-label={isSidebarCollapsed ? "展开项目侧边栏" : "隐藏项目侧边栏"}
               title={isSidebarCollapsed ? "展开项目侧边栏" : "隐藏项目侧边栏"}
             >
               {isSidebarCollapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
             </button>
           </div>
 
+          {!isSidebarCollapsed && repos.length > 0 && (
+            <label className="rd-repo-picker">
+              <span>当前仓库</span>
+              <select value={selectedRepo?.id ?? ""} onChange={(event) => {
+                const repo = repos.find((item) => item.id === event.target.value);
+                if (repo) void selectProject(repo);
+              }}>
+                {repos.map((repo) => <option key={repo.id} value={repo.id}>{repo.name || repo.full_name}</option>)}
+              </select>
+            </label>
+          )}
+
+          <nav className="rd-nav" aria-label="工作台视图">
+            <button type="button" className="rd-nav-item" data-dashboard-view="work" aria-current={dashboardView === "work" ? "page" : undefined}
+              aria-label="仓库概览" title={isSidebarCollapsed ? "仓库概览" : undefined} onClick={() => setDashboardView("work")}>
+              <LayoutGrid size={16} aria-hidden="true" />{!isSidebarCollapsed && "仓库概览"}
+            </button>
+            <button type="button" className="rd-nav-item" data-dashboard-view="chat" aria-current={dashboardView === "chat" ? "page" : undefined}
+              aria-label="Agent 对话" title={isSidebarCollapsed ? "Agent 对话" : undefined} onClick={() => setDashboardView("chat")}>
+              <MessageSquare size={16} aria-hidden="true" />{!isSidebarCollapsed && "Agent 对话"}
+            </button>
+            <Link href="/knowledge" className="rd-nav-item" aria-label="项目知识" title={isSidebarCollapsed ? "项目知识" : undefined}>
+              <BookOpen size={16} aria-hidden="true" />{!isSidebarCollapsed && "项目知识"}
+            </Link>
+            <button type="button" className="rd-nav-item rd-mobile-more" aria-expanded={isMobileRailExpanded}
+              onClick={() => setIsMobileRailExpanded((value) => !value)}>
+              <ChevronDown size={15} aria-hidden="true" />更多功能
+            </button>
+          </nav>
           {isSidebarCollapsed ? (
-            <div className="mt-4 flex flex-col items-center gap-3">
-              <button onClick={openAddProject} className="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-700 transition hover:bg-white" title="添加项目">
+            <div className="rd-compact-actions">
+              <button onClick={openAddProject} className="rd-rail-icon" title="添加项目">
                 <Plus className="h-4 w-4" />
               </button>
               <button
                 onClick={refreshSelectedRepo}
                 disabled={!selectedRepo || syncing}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-700 transition hover:bg-white disabled:opacity-50"
+                className="rd-rail-icon disabled:opacity-50"
                 title="刷新当前项目"
               >
                 <RefreshCw className={`h-4 w-4 ${syncing ? "animate-spin" : ""}`} />
               </button>
             </div>
           ) : (
-            <div className="mt-5 flex items-center justify-between">
-              <div>
-                <div className="text-xs font-medium uppercase tracking-[0.18em] text-accent">Projects</div>
-                <h2 className="mt-1 text-lg font-semibold text-ink">项目</h2>
-              </div>
-              <button onClick={openAddProject} className="inline-flex items-center gap-1 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white">
-                <Plus className="h-3.5 w-3.5" />
-                添加项目
+            <div className="rd-rail-section-heading">
+              <span>仓库与会话</span>
+              <button type="button" aria-label="添加项目" title="添加项目" onClick={openAddProject} className="rd-rail-icon">
+                <Plus className="h-4 w-4" />
               </button>
             </div>
           )}
         </div>
 
-        <div className={`min-h-0 flex-1 overflow-y-auto ${isSidebarCollapsed ? "p-2" : "px-3 py-2"}`}>
-          {repos.length === 0 && !isSidebarCollapsed && <div className="rounded-md bg-white p-3 text-sm leading-6 text-slate-600">还没有项目。请先添加一个项目。</div>}
-          {!isSidebarCollapsed && repos.length > 0 && <div className="mb-2 px-1 text-xs text-slate-400">项目</div>}
+        <div className="rd-repo-list">
+          {repos.length === 0 && !isSidebarCollapsed && <div className="px-2 py-2 text-xs rd-rail-muted">还没有项目。请先添加一个项目。</div>}
           {repos.map((repo) => {
             const conversations = conversationMap[repo.id] ?? [];
             const isExpanded = expandedRepoIds[repo.id] ?? selectedRepo?.id === repo.id;
@@ -2581,22 +2637,21 @@ export default function DashboardPage() {
               <button
                 key={repo.id}
                 onClick={() => selectProject(repo).catch(() => undefined)}
-                className={`mb-2 inline-flex h-9 w-9 items-center justify-center rounded-md transition ${
-                  isSelectedRepo ? "bg-white text-ink shadow-sm" : "text-slate-600 hover:bg-white"
-                }`}
+                className={`rd-rail-icon`}
+                aria-pressed={isSelectedRepo}
                 title={repo.full_name}
               >
                 <Folder className="h-4 w-4" />
               </button>
             ) : (
               <div key={repo.id} className="mb-1">
-                <div className={`group flex h-9 items-center gap-1 rounded-md px-1 transition ${isSelectedRepo ? "bg-[#ecebea]" : "hover:bg-[#eeeeec]"}`}>
-                  <button onClick={() => selectProject(repo).catch(() => undefined)} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-500 transition hover:bg-white">
+                <div className="rd-project-row" data-current={isSelectedRepo}>
+                  <button onClick={() => selectProject(repo).catch(() => undefined)} className="rd-rail-icon">
                     <ChevronDown className={`h-3.5 w-3.5 transition ${isExpanded ? "" : "-rotate-90"}`} />
                   </button>
                   <button onClick={() => selectProject(repo).catch(() => undefined)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
-                    <Folder className="h-4 w-4 shrink-0 text-slate-500" />
-                    <span className="truncate text-sm text-slate-700" title={repo.full_name}>
+                    <Folder className="h-4 w-4 shrink-0" />
+                    <span className="truncate text-sm" title={repo.full_name}>
                       {repo.name || repo.full_name}
                     </span>
                   </button>
@@ -2605,7 +2660,7 @@ export default function DashboardPage() {
                       event.stopPropagation();
                       addConversation(repo).catch(() => undefined);
                     }}
-                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-400 opacity-0 transition hover:bg-white hover:text-ink group-hover:opacity-100"
+                    className="rd-rail-icon"
                     title="添加会话"
                   >
                     <Plus className="h-3.5 w-3.5" />
@@ -2615,30 +2670,28 @@ export default function DashboardPage() {
                       event.stopPropagation();
                       removeRepo(repo).catch(() => undefined);
                     }}
-                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-400 opacity-0 transition hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100"
+                    className="rd-rail-icon"
                     title="移除项目"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
                 {isExpanded && (
-                  <div className="ml-7 mt-1 space-y-0.5">
-                    {conversations.length === 0 && <div className="px-2 py-1.5 text-xs text-slate-400">暂无会话</div>}
+                  <div className="ml-4 mt-1 space-y-0.5">
+                    {conversations.length === 0 && <div className="px-2 py-1.5 text-xs rd-rail-muted">暂无会话</div>}
                     {conversations.map((conversation) => (
                       <div key={conversation.id} className="group/conversation flex items-center gap-1">
                         <button
                           onClick={() => selectConversation(repo, conversation).catch(() => undefined)}
-                          className={`flex h-8 min-w-0 flex-1 items-center justify-between gap-2 rounded-md px-2 text-left text-sm transition ${
-                            selectedConversationId === conversation.id ? "bg-white text-ink shadow-sm" : "text-slate-600 hover:bg-white"
-                          }`}
+                          className="rd-conversation" aria-current={selectedConversationId === conversation.id ? "true" : undefined}
                           title={conversation.title}
                         >
                           <span className="truncate">{conversation.title}</span>
-                          <span className="shrink-0 text-xs text-slate-400">{formatRelativeTime(conversation.updated_at)}</span>
+                          <span className="shrink-0 text-[10px] rd-rail-muted">{formatRelativeTime(conversation.updated_at)}</span>
                         </button>
                         <button
                           onClick={() => removeConversation(repo, conversation).catch(() => undefined)}
-                          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-400 opacity-0 transition hover:bg-rose-50 hover:text-rose-600 group-hover/conversation:opacity-100"
+                          className="rd-rail-icon"
                           title="删除会话"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -2652,12 +2705,13 @@ export default function DashboardPage() {
           })}
         </div>
 
+        <div className="rd-rail-links"><WorkspaceLinks compact={isSidebarCollapsed} includeKnowledge={false} /></div>
         {!isSidebarCollapsed && (
-          <div className="border-t border-line p-3">
+          <div className="rd-rail-footer">
             <button
               onClick={refreshSelectedRepo}
               disabled={!selectedRepo || syncing}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-md border border-line bg-white px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-teal-50 disabled:opacity-60"
+              className="rd-nav-item w-full justify-center disabled:opacity-60"
             >
               <RefreshCw className={`h-4 w-4 ${syncing ? "animate-spin" : ""}`} />
               {syncing ? "刷新中..." : "刷新当前项目"}
@@ -2666,47 +2720,32 @@ export default function DashboardPage() {
         )}
       </aside>
 
-      <section
-        className="grid min-h-0 min-w-0 bg-[#fffaf6]"
-        style={{ gridTemplateColumns: `minmax(460px,1fr) 8px ${workspaceWidth}px`, gridTemplateRows: "auto minmax(0,1fr)" }}
-      >
-        <section className="col-start-1 row-start-1 shrink-0 border-b border-line bg-white/90 px-4 py-2">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-                <h2 className="font-semibold text-ink">总览</h2>
-                <span className="text-xs text-slate-500">当前代码仓</span>
-                <span className="truncate text-sm font-semibold text-ink">{selectedRepo?.full_name || "未选择仓库"}</span>
-                {selectedConversation && <span className="rounded-full bg-panel px-2 py-0.5 text-xs text-slate-600">会话：{selectedConversation.title}</span>}
-              </div>
-            </div>
-            <div className="flex shrink-0 items-center gap-3">
-              <div className="rounded-full border border-teal-200 bg-teal-50 px-3 py-1 text-xs font-medium text-teal-800">Production Workspace</div>
-              <button onClick={openAddProject} className="text-xs text-accent hover:underline">
-                管理项目
-              </button>
-            </div>
-          </div>
-          <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
+      <section className="rd-dashboard-main">
+        <header className="rd-context-bar">
+          <Folder size={17} className="shrink-0 text-accent" aria-hidden="true" />
+          <span className="min-w-0 break-all font-semibold">{selectedRepo?.full_name || "未选择仓库"}</span>
+          {selectedRepo?.default_branch && <span className="rd-branch"><GitBranch size={14} aria-hidden="true" />{selectedRepo.default_branch}</span>}
+          <button type="button" onClick={openAddProject} className="ml-auto shrink-0 text-xs font-medium text-accent hover:underline">管理项目</button>
+        </header>
+        <section className="rd-intro">
+          <h1>{dashboardView === "work" ? "研发待办" : "Agent 对话"}</h1>
+          <p>{dashboardView === "work" ? "查看当前仓库的 PR、Issue 和 CI，选择一项查看详情。" : selectedConversation?.title || "围绕当前仓库的问题和证据展开对话。"}</p>
+          {dashboardView === "work" && <div className="rd-metrics">
             <MetricCard icon={ListTodo} label="待处理 Issue" value={openIssues.length} />
             <MetricCard icon={GitPullRequest} label="待 Review PR" value={openPrs.length} />
             <MetricCard icon={CheckCircle2} label="已处理 Issue" value={handledIssues.length} />
             <MetricCard icon={XCircle} label="已拒绝 Issue" value={rejectedIssues.length} />
             <MetricCard icon={AlertTriangle} label="失败 CI" value={failedRuns.length} />
             <MetricCard icon={CheckCircle2} label="已合并 PR" value={mergedPrs.length} />
-          </div>
+          </div>}
         </section>
-
-        <div className="col-start-2 row-span-2 row-start-1 cursor-col-resize border-x border-line bg-slate-100 transition hover:bg-teal-100" onMouseDown={startResize} title="拖拽调整 Workspace 宽度" />
-
-        <aside className="col-start-3 row-span-2 row-start-1 flex min-h-0 min-w-0 flex-col bg-[#fffaf6]">
+        <div className="rd-workbench" data-view={dashboardView}
+          style={{ "--rd-inspector-width": workspaceWidth + "px" } as React.CSSProperties}>
+          <section className="rd-tasks" aria-label="研发待办列表">
           <div className="border-b border-line bg-white/80 px-4 py-3">
             <div className="flex items-center justify-between gap-3">
-              <h2 className="font-semibold text-ink">Workspace</h2>
+              <h2 className="font-semibold text-ink">{dashboardView === "work" ? "待办列表" : "仓库上下文"}</h2>
               <div className="flex shrink-0 items-center gap-2">
-                <div className="text-[11px] text-slate-500">
-                  Issues: {filteredIssues.length} · PRs: {filteredPrs.length}
-                </div>
                 <button
                   onClick={refreshSelectedRepo}
                   disabled={!selectedRepo || syncing}
@@ -2719,10 +2758,13 @@ export default function DashboardPage() {
                 </button>
               </div>
             </div>
-            <div className="mt-3 flex gap-1 overflow-x-auto">
+            <div className="rd-task-tabs" role="group" aria-label="工作区类别">
               {workspaceTabs.map((tab) => (
                 <button
                   key={tab}
+                  type="button"
+                  data-workspace-tab={tab}
+                  aria-pressed={workspaceTab === tab}
                   onClick={() => {
                     if (tab === "图谱" && selectedRepo && selectedWorkspaceItem) {
                       const center = workspaceSelectionToGraphCenter(selectedWorkspaceItem);
@@ -2730,18 +2772,16 @@ export default function DashboardPage() {
                     }
                     setWorkspaceTab(tab);
                   }}
-                  className={`shrink-0 rounded-md px-3 py-1.5 text-xs font-medium transition ${
-                    workspaceTab === tab ? "bg-accent text-white" : "bg-panel text-slate-600 hover:bg-teal-50"
-                  }`}
+                  className="rd-task-tab"
                 >
-                  {tab}
+                  {tab}{tab in taskCounts && <span>{taskCounts[tab]}</span>}
                 </button>
               ))}
             </div>
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto p-4">
-          {!hasWorkspaceDetail && (workspaceTab === "Issue" || workspaceTab === "PR" || workspaceTab === "CI") && (
+          {workspaceTab in taskCounts && (
             <WorkspaceControls
               query={workspaceQuery}
               status={workspaceStatus}
@@ -2768,22 +2808,14 @@ export default function DashboardPage() {
             />
           )}
 
-          {hasWorkspaceDetail && (
-            <WorkspaceDetail
-              issue={selectedIssue}
-              pr={selectedPr}
-              run={selectedRun}
-              analyzingIssue={Boolean(selectedIssue && analyzingIssueId === selectedIssue.id)}
-              analyzingPr={Boolean(selectedPr && analyzingPrId === selectedPr.id)}
-              analyzingRun={Boolean(selectedRun && analyzingRunId === selectedRun.id)}
-              onAnalyzeIssue={selectedIssue ? () => analyzeIssue(selectedIssue) : undefined}
-              onAnalyzePr={selectedPr ? () => analyzePr(selectedPr) : undefined}
-              onAnalyzeRun={selectedRun ? () => analyzeCi(selectedRun) : undefined}
-              onClose={() => setSelectedWorkspaceItem(null)}
-            />
+          {workspaceTab === "全部" && (
+            <div className="rd-queue mt-4">
+              {allWorkItems.length === 0 && <EmptyWorkspaceState label="暂无符合条件的待办" />}
+              {allWorkItems.map((item) => <WorkspaceItemButton key={item.type + item.id} item={item} />)}
+            </div>
           )}
 
-          {!hasWorkspaceDetail && workspaceTab === "Issue" && (
+          {workspaceTab === "Issue" && (
             <div className="mt-4 space-y-3">
               {issueCategoryMeta.map((category) => {
                 const items = filteredIssues.filter((item) => classifyIssue(item) === category.key);
@@ -2796,22 +2828,14 @@ export default function DashboardPage() {
                     count={items.length}
                     isCollapsed={collapsedGroups[groupKey] ?? false}
                     onToggle={() => toggleCategory(groupKey)}
-                    items={items.map((item) => ({
-                      id: item.id,
-                      title: `#${item.number} ${item.title}`,
-                      meta: item.state,
-                      detail: item.body,
-                      badges: item.labels,
-                      selected: selectedWorkspaceItem?.type === "issue" && selectedWorkspaceItem.id === item.id,
-                      onClick: () => setSelectedWorkspaceItem({ type: "issue", id: item.id })
-                    }))}
+                    items={items.map(toIssueItem)}
                   />
                 );
               })}
             </div>
           )}
 
-          {!hasWorkspaceDetail && workspaceTab === "PR" && (
+          {workspaceTab === "PR" && (
             <div className="mt-4 space-y-3">
               {prCategoryMeta.map((category) => {
                 const items = filteredPrs.filter((item) => classifyPr(item) === category.key);
@@ -2824,41 +2848,21 @@ export default function DashboardPage() {
                     count={items.length}
                     isCollapsed={collapsedGroups[groupKey] ?? false}
                     onToggle={() => toggleCategory(groupKey)}
-                    items={items.map((item) => ({
-                      id: item.id,
-                      title: `#${item.number} ${item.title}`,
-                      meta: item.merged_at ? "merged" : item.state,
-                      detail: item.body,
-                      badges: [item.author, item.head_branch].filter(Boolean) as string[],
-                      selected: selectedWorkspaceItem?.type === "pr" && selectedWorkspaceItem.id === item.id,
-                      onClick: () => setSelectedWorkspaceItem({ type: "pr", id: item.id })
-                    }))}
+                    items={items.map(toPrItem)}
                   />
                 );
               })}
             </div>
           )}
 
-          {!hasWorkspaceDetail && workspaceTab === "CI" && (
+          {workspaceTab === "CI" && (
             <div className="mt-4 space-y-2">
               {filteredRuns.length === 0 && <EmptyWorkspaceState label="暂无 Workflow Run" />}
-              {filteredRuns.map((item) => (
-                <WorkspaceItemButton
-                  key={item.id}
-                  item={{
-                    id: item.id,
-                    title: item.name,
-                    meta: item.conclusion || item.status,
-                    detail: item.logs_text,
-                    selected: selectedWorkspaceItem?.type === "ci" && selectedWorkspaceItem.id === item.id,
-                    onClick: () => setSelectedWorkspaceItem({ type: "ci", id: item.id })
-                  }}
-                />
-              ))}
+              {filteredRuns.map((item) => <WorkspaceItemButton key={item.id} item={toRunItem(item)} />)}
             </div>
           )}
 
-          {!hasWorkspaceDetail && workspaceTab === "团队" && (
+          {workspaceTab === "团队" && (
             <TeamWorkspace
               members={teamMembers}
               draft={memberDraft}
@@ -2868,7 +2872,7 @@ export default function DashboardPage() {
             />
           )}
 
-          {!hasWorkspaceDetail && workspaceTab === "记忆&知识库" && (
+          {workspaceTab === "记忆&知识库" && (
             <MemoryHubWorkspace
               repoId={selectedRepo?.id}
               notes={memoryNotes}
@@ -2884,7 +2888,7 @@ export default function DashboardPage() {
             />
           )}
 
-          {!hasWorkspaceDetail && workspaceTab === "技能&MCP" && (
+          {workspaceTab === "技能&MCP" && (
             <SkillMcpWorkspace
               runtime={mcpRuntime}
               skills={skills}
@@ -2896,7 +2900,7 @@ export default function DashboardPage() {
             />
           )}
 
-          {!hasWorkspaceDetail && workspaceTab === "图谱" && (
+          {workspaceTab === "图谱" && (
             <KnowledgeGraphWorkspace
               graph={selectedKnowledgeGraph ?? null}
               loading={graphLoadingRepoId === selectedRepo?.id}
@@ -2912,14 +2916,45 @@ export default function DashboardPage() {
               onRefresh={() => selectedRepo && loadKnowledgeGraph(selectedRepo.id)}
               onRebuild={rebuildSelectedKnowledgeGraph}
               onFocusNode={(node) => selectedRepo && loadKnowledgeGraph(selectedRepo.id, { type: node.type, id: node.id })}
-              onOpenNode={(node) => openGraphNodeInWorkspace(node, setWorkspaceTab, setSelectedWorkspaceItem, preserveWorkspaceSelectionRef)}
+              onOpenNode={(node) => {
+                setDashboardView("work");
+                openGraphNodeInWorkspace(node, setWorkspaceTab, setSelectedWorkspaceItem, preserveWorkspaceSelectionRef);
+              }}
             />
           )}
           </div>
-        </aside>
+          </section>
 
-          <section className="flex min-h-0 min-w-0 flex-col bg-[#fffaf6]">
-            <div ref={chatScrollRef} className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+          <div className="rd-resizer" role="separator" tabIndex={0} aria-label="调整右侧面板宽度" aria-orientation="vertical"
+            aria-valuemin={360} aria-valuemax={640} aria-valuenow={workspaceWidth}
+            onMouseDown={startResize}
+            onKeyDown={(event) => {
+              if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+              event.preventDefault();
+              setWorkspaceWidth((value) => Math.min(640, Math.max(360, value + (event.key === "ArrowLeft" ? 20 : -20))));
+            }}
+          />
+          <aside className="rd-item-detail" id="rd-item-detail" aria-label="待办详情">
+          {hasWorkspaceDetail ? (
+            <WorkspaceDetail
+              issue={selectedIssue}
+              pr={selectedPr}
+              run={selectedRun}
+              analyzingIssue={Boolean(selectedIssue && analyzingIssueId === selectedIssue.id)}
+              analyzingPr={Boolean(selectedPr && analyzingPrId === selectedPr.id)}
+              analyzingRun={Boolean(selectedRun && analyzingRunId === selectedRun.id)}
+              onAnalyzeIssue={selectedIssue ? () => analyzeIssue(selectedIssue) : undefined}
+              onAnalyzePr={selectedPr ? () => analyzePr(selectedPr) : undefined}
+              onAnalyzeRun={selectedRun ? () => analyzeCi(selectedRun) : undefined}
+              onClose={() => setSelectedWorkspaceItem(null)}
+            />
+          ) : (
+            <p className="rd-inspector-empty">选择一项 PR、Issue 或 CI 查看详情和分析入口。</p>
+          )}
+          </aside>
+
+          <section className="rd-chat" aria-label="Agent 对话">
+            <div ref={chatScrollRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6">
               <div className="flex w-full flex-col gap-4">
                 {messages.map((item) => {
                   const isWelcome = item.id.startsWith("welcome-");
@@ -3077,7 +3112,7 @@ export default function DashboardPage() {
                 )}
                 <div className="flex items-stretch gap-3">
                   <textarea
-                    className={`max-h-40 min-h-[5.5rem] flex-1 resize-none rounded-md border bg-white px-3 py-3 text-sm leading-6 outline-none transition focus:border-teal-500 focus:ring-2 focus:ring-teal-100 ${
+                    className={`max-h-40 min-h-[5.5rem] min-w-0 flex-1 resize-none rounded-md border bg-white px-3 py-3 text-sm leading-6 outline-none transition focus:border-teal-500 focus:ring-2 focus:ring-teal-100 ${
                       planMode ? "border-teal-200" : "border-line"
                     }`}
                     value={message}
@@ -3112,6 +3147,7 @@ export default function DashboardPage() {
                       disabled={!selectedRepo || (!loading && !message.trim())}
                       className="inline-flex min-h-12 flex-1 items-center justify-center rounded-md bg-accent text-white transition hover:bg-teal-700 disabled:opacity-60"
                       title={loading ? "停止响应" : "发送"}
+                      aria-label={loading ? "停止响应" : "发送"}
                     >
                       {loading ? <Square className="h-4 w-4 fill-current" /> : <Send className="h-5 w-5" />}
                     </button>
@@ -3120,7 +3156,7 @@ export default function DashboardPage() {
               </div>
             </div>
           </section>
-
+        </div>
       </section>
       {isAddProjectOpen && (
         <AddProjectOverlay
@@ -3719,7 +3755,7 @@ function IssueAnalysisOverlay({
   }, [traceItems]);
 
   return (
-    <div className="absolute inset-0 z-50 grid grid-cols-1 items-center gap-3 bg-slate-950/35 p-4 backdrop-blur-sm xl:grid-cols-[280px_minmax(0,1fr)] xl:p-6">
+    <div className="rd-analysis-overlay">
       <aside className="order-2 flex max-h-[28vh] min-h-0 flex-col overflow-hidden rounded-lg border border-teal-100 bg-white/95 shadow-xl xl:order-1 xl:h-[86vh] xl:max-h-[86vh]">
         <div className="border-b border-line px-4 py-3">
           <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-accent">Thinking Trace</div>
@@ -3771,7 +3807,7 @@ function IssueAnalysisOverlay({
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
               重新分析
             </button>
-            <button onClick={onClose} className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-line bg-white text-slate-500 transition hover:bg-panel" title="关闭">
+            <button onClick={onClose} data-analysis-close className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-line bg-white text-slate-500 transition hover:bg-panel" title="关闭" aria-label="关闭分析">
               <X className="h-4 w-4" />
             </button>
           </div>
@@ -3936,7 +3972,7 @@ function PRAnalysisOverlay({
   onClose: () => void;
 }) {
   return (
-    <div className="absolute inset-0 z-50 grid grid-cols-1 items-center gap-3 bg-slate-950/35 p-4 backdrop-blur-sm xl:grid-cols-[280px_minmax(0,1fr)] xl:p-6">
+    <div className="rd-analysis-overlay">
       <AgentTraceAside
         eyebrow="Plan & Execute"
         title="PR Review 过程"
@@ -3963,7 +3999,7 @@ function PRAnalysisOverlay({
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
               重新分析
             </button>
-            <button onClick={onClose} className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-line bg-white text-slate-500 transition hover:bg-panel" title="关闭">
+            <button onClick={onClose} data-analysis-close className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-line bg-white text-slate-500 transition hover:bg-panel" title="关闭" aria-label="关闭分析">
               <X className="h-4 w-4" />
             </button>
           </div>
@@ -4050,7 +4086,7 @@ function CIAnalysisOverlay({
   onClose: () => void;
 }) {
   return (
-    <div className="absolute inset-0 z-50 grid grid-cols-1 items-center gap-3 bg-slate-950/35 p-4 backdrop-blur-sm xl:grid-cols-[280px_minmax(0,1fr)] xl:p-6">
+    <div className="rd-analysis-overlay">
       <AgentTraceAside
         eyebrow="Plan & Execute"
         title="CI 排查过程"
@@ -4075,7 +4111,7 @@ function CIAnalysisOverlay({
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
               重新分析
             </button>
-            <button onClick={onClose} className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-line bg-white text-slate-500 transition hover:bg-panel" title="关闭">
+            <button onClick={onClose} data-analysis-close className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-line bg-white text-slate-500 transition hover:bg-panel" title="关闭" aria-label="关闭分析">
               <X className="h-4 w-4" />
             </button>
           </div>
@@ -4213,7 +4249,7 @@ function AddProjectOverlay({
   const canConnect = source === "local" ? Boolean(localPath.trim()) : Boolean(repoUrl.trim());
 
   return (
-    <div className="absolute inset-0 z-50 flex items-center justify-center bg-slate-950/35 p-6 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/35 p-3 backdrop-blur-sm sm:p-6">
       <div
         role="dialog"
         aria-modal="true"
@@ -4423,12 +4459,10 @@ function AddProjectOverlay({
 
 function MetricCard({ icon: Icon, label, value }: { icon: LucideIcon; label: string; value: number }) {
   return (
-    <div className="rounded-md border border-line bg-white px-3 py-2">
-      <div className="flex items-center justify-between">
-        <div className="text-xs text-slate-500">{label}</div>
-        <Icon className="h-3.5 w-3.5 text-accent" />
-      </div>
-      <div className="mt-1 text-lg font-semibold text-ink">{value}</div>
+    <div className="rd-metric">
+      <Icon size={14} aria-hidden="true" />
+      <span>{label}</span>
+      <strong>{value}</strong>
     </div>
   );
 }
@@ -4471,9 +4505,9 @@ function WorkspaceControls({
         <SelectFilter value={status} onChange={onStatusChange} label="状态">
           <option value="all">全部状态</option>
           <option value="open">open</option>
-          <option value="closed">closed</option>
+          {activeTab !== "全部" && <option value="closed">closed</option>}
           {activeTab === "PR" && <option value="merged">merged</option>}
-          {activeTab === "CI" && <option value="failure">failure</option>}
+          {(activeTab === "CI" || activeTab === "全部") && <option value="failure">failure</option>}
           {activeTab === "CI" && <option value="success">success</option>}
         </SelectFilter>
         <SelectFilter value={owner} onChange={onOwnerChange} label="负责人" disabled={activeTab === "CI"}>
@@ -4549,7 +4583,7 @@ function CategoryGroup({
         <ChevronDown className={`h-3.5 w-3.5 text-slate-400 transition ${isCollapsed ? "-rotate-90" : ""}`} />
       </button>
       {!isCollapsed && items.length > 0 && (
-        <div className="mt-2 space-y-2">
+        <div className="rd-queue mt-2">
           {items.map((item) => (
             <WorkspaceItemButton key={item.id} item={item} />
           ))}
@@ -4559,24 +4593,32 @@ function CategoryGroup({
   );
 }
 
+const workspaceItemIcons = { issue: ListTodo, pr: GitPullRequest, ci: AlertTriangle };
+
+function workspaceStatusLabel(type: WorkspaceItem["type"], status: string) {
+  if (status === "open") return type === "pr" ? "待审查" : "待处理";
+  const labels: Record<string, string> = {
+    closed: "已关闭", merged: "已合并", failure: "失败", success: "检查通过", pending: "等待中",
+    queued: "排队中", in_progress: "运行中", cancelled: "已取消", completed: "已完成"
+  };
+  return labels[status] ?? status;
+}
+
 function WorkspaceItemButton({ item }: { item: WorkspaceItem }) {
+  const Icon = workspaceItemIcons[item.type];
   return (
-    <button
-      onClick={item.onClick}
-      className={`w-full rounded-md border bg-white p-3 text-left transition ${
-        item.selected ? "border-teal-400 ring-2 ring-teal-100" : "border-line hover:border-teal-200 hover:bg-teal-50"
-      }`}
-    >
-      <div className="line-clamp-2 text-sm font-medium text-ink">{item.title}</div>
-      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-        <span>{item.meta}</span>
-        {item.badges?.slice(0, 3).map((badge) => (
-          <span key={badge} className="rounded-full bg-panel px-2 py-0.5">
-            {badge}
-          </span>
-        ))}
-      </div>
-      {item.detail && <div className="mt-2 line-clamp-2 text-xs leading-5 text-slate-500">{item.detail}</div>}
+    <button type="button" onClick={item.onClick} className="rd-work-item" data-work-item
+      data-type={item.type} aria-pressed={Boolean(item.selected)} aria-controls="rd-item-detail">
+      <span className="rd-row-icon"><Icon size={15} aria-hidden="true" /></span>
+      <span className="min-w-0">
+        <strong className="line-clamp-2 break-words text-sm font-semibold">{item.title}</strong>
+        <span className="rd-row-meta">
+          <span className="rd-kind">{item.type === "issue" ? "Issue" : item.type.toUpperCase()}</span>
+          {item.meta && <span className="rd-status" data-status={item.meta}>{workspaceStatusLabel(item.type, item.meta)}</span>}
+          {item.badges?.slice(0, 3).map((badge, index) => <span key={index} className="break-all">{badge}</span>)}
+        </span>
+        {item.detail && <span className="mt-1 line-clamp-2 break-words text-xs leading-5 text-slate-500">{item.detail}</span>}
+      </span>
     </button>
   );
 }
@@ -4604,90 +4646,61 @@ function WorkspaceDetail({
   onAnalyzeRun?: () => void;
   onClose: () => void;
 }) {
-  const title = issue ? `#${issue.number} ${issue.title}` : pr ? `#${pr.number} ${pr.title}` : run?.name ?? "";
+  const type = issue ? "issue" : pr ? "pr" : "ci";
+  const kind = issue ? "Issue" : pr ? "PR" : "CI";
+  const title = issue?.title ?? pr?.title ?? run?.name ?? "";
+  const number = issue?.number ?? pr?.number;
   const body = issue?.body ?? pr?.body ?? run?.logs_text ?? "暂无详情内容";
   const status = issue?.state ?? (pr?.merged_at ? "merged" : pr?.state) ?? run?.conclusion ?? run?.status ?? "";
   const owner = issue?.assignees?.join(", ") || issue?.author || pr?.author || "未分配";
   const updatedAt = issue?.updated_at ?? issue?.created_at ?? pr?.updated_at ?? pr?.created_at ?? run?.updated_at ?? run?.created_at;
+  const onAnalyze = issue ? onAnalyzeIssue : pr ? onAnalyzePr : onAnalyzeRun;
+  const analyzing = issue ? analyzingIssue : pr ? analyzingPr : analyzingRun;
+  const Icon = workspaceItemIcons[type];
 
   return (
-    <div className="mb-4 rounded-md border border-teal-200 bg-white p-4 shadow-sm">
+    <div>
       <div className="flex items-start justify-between gap-3">
-        <div>
-          <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-accent">详情</div>
-          <h3 className="mt-1 text-sm font-semibold leading-6 text-ink">{title}</h3>
+        <div className="rd-row-meta">
+          <span className="rd-kind">{kind}{number !== undefined && " #" + number}</span>
+          {status && <span className="rd-status" data-status={status}>{workspaceStatusLabel(type, status)}</span>}
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {issue && (
-            <button
-              onClick={onAnalyzeIssue}
-              disabled={!onAnalyzeIssue || analyzingIssue}
-              className="inline-flex items-center gap-1 rounded-md bg-accent px-2.5 py-1 text-xs font-medium text-white transition hover:bg-teal-700 disabled:opacity-60"
-            >
-              <ListTodo className="h-3.5 w-3.5" />
-              {analyzingIssue ? "分析中..." : "分析当前 Issue"}
-            </button>
-          )}
-          {pr && (
-            <button
-              onClick={onAnalyzePr}
-              disabled={!onAnalyzePr || analyzingPr}
-              className="inline-flex items-center gap-1 rounded-md bg-accent px-2.5 py-1 text-xs font-medium text-white transition hover:bg-teal-700 disabled:opacity-60"
-            >
-              <GitPullRequest className="h-3.5 w-3.5" />
-              {analyzingPr ? "分析中..." : "分析当前 PR"}
-            </button>
-          )}
-          {run && (
-            <button
-              onClick={onAnalyzeRun}
-              disabled={!onAnalyzeRun || analyzingRun}
-              className="inline-flex items-center gap-1 rounded-md bg-accent px-2.5 py-1 text-xs font-medium text-white transition hover:bg-teal-700 disabled:opacity-60"
-            >
-              <AlertTriangle className="h-3.5 w-3.5" />
-              {analyzingRun ? "排查中..." : "分析当前 CI"}
-            </button>
-          )}
-          <button onClick={onClose} className="rounded-md border border-line px-2 py-1 text-xs text-slate-500 transition hover:bg-panel">
-            关闭
-          </button>
-        </div>
+        <button type="button" onClick={onClose} aria-label="关闭待办详情" title="关闭待办详情" className="rd-icon-button">
+          <X size={16} aria-hidden="true" />
+        </button>
       </div>
-      <div className="mt-3 flex flex-wrap gap-2">
-        <MetaPill label="状态" value={status} />
-        <MetaPill label="负责人" value={owner} />
-        <MetaPill label="更新时间" value={formatDate(updatedAt)} />
+      <h2 className="rd-inspector-title">{title}</h2>
+      <div className="rd-row-meta">
+        <span>负责人 {owner}</span>
+        <span>更新于 {formatDate(updatedAt)}</span>
       </div>
       {(issue?.labels?.length ?? 0) > 0 && (
-        <div className="mt-3 flex flex-wrap gap-1.5">
-          {issue?.labels?.map((label) => (
-            <span key={label} className="rounded-full bg-teal-50 px-2 py-0.5 text-xs text-teal-700">
-              {label}
-            </span>
-          ))}
+        <div className="rd-row-meta mt-3">
+          {issue?.labels?.map((label) => <span key={label} className="rd-status">{label}</span>)}
         </div>
       )}
-      <div className="mt-3 whitespace-pre-wrap rounded-md bg-[#fbf7f2] p-3 text-xs leading-6 text-slate-700">{body}</div>
+      <div className="rd-inspector-body">{body}</div>
       {pr?.files && pr.files.length > 0 && (
-        <div className="mt-3 space-y-1.5">
-          {pr.files.map((file) => (
-            <div key={file.id} className="rounded-md border border-line bg-white px-2 py-1.5 text-xs text-slate-600">
-              <span className="font-medium text-ink">{file.filename}</span>
-              <span className="ml-2 text-emerald-600">+{file.additions}</span>
-              <span className="ml-1 text-rose-500">-{file.deletions}</span>
-            </div>
-          ))}
-        </div>
+        <section className="rd-inspector-files">
+          <h3 className="text-sm font-semibold">关联文件</h3>
+          <ul>
+            {pr.files.map((file) => (
+              <li key={file.id}>
+                <FileText size={14} className="shrink-0 text-accent" aria-hidden="true" />
+                <span className="min-w-0 flex-1 break-all font-mono">{file.filename}</span>
+                <span className="text-emerald-700">+{file.additions}</span>
+                <span className="text-rose-600">-{file.deletions}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
+      <button type="button" data-analyze-item onClick={onAnalyze} disabled={!onAnalyze || analyzing}
+        className="rd-primary-action" aria-label={"分析当前 " + kind}>
+        <Icon size={15} aria-hidden="true" />
+        {analyzing ? "分析中…" : "在 Agent 中分析"}
+      </button>
     </div>
-  );
-}
-
-function MetaPill({ label, value }: { label: string; value: string }) {
-  return (
-    <span className="rounded-full bg-panel px-2.5 py-1 text-xs text-slate-600">
-      {label}: {value}
-    </span>
   );
 }
 
@@ -4813,7 +4826,7 @@ function MemoryIndexPromptCard({
       ? `项目 ${repo.full_name} 上次扫描没有完成：${state.error_message || error || "未知错误"}`
       : isStale
         ? `项目 ${repo.full_name} 的本地内容已变化，建议更新索引，让回答保持新鲜。`
-        : "建立索引后，DevFlow AI 可以检索项目说明、架构文档、ADR、计划和经验记录，不必每次从零开始。";
+        : "建立索引后，RepoDesk 可以检索项目说明、架构文档、ADR、计划和经验记录，不必每次从零开始。";
   const actionLabel = scanning ? "扫描中..." : isFailed ? "重试扫描" : isStale ? "更新索引" : "开始扫描";
 
   return (

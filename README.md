@@ -1,6 +1,6 @@
-# DevFlow AI
+# RepoDesk
 
-DevFlow AI 是一个面向 GitHub PR / Issue 研发协作的全栈 AI Agent 项目。系统会连接仓库数据，分析 Issue、PR diff、CI 日志、项目知识库和本地工作区代码，并返回结构化建议与安全的操作草稿。
+RepoDesk 是一个面向 GitHub PR / Issue 研发协作的全栈 AI Agent 项目。系统会连接仓库数据，分析 Issue、PR diff、CI 日志、项目知识库和本地工作区代码，并返回结构化建议与安全的操作草稿。
 
 ## 核心能力
 
@@ -35,7 +35,7 @@ DevFlow AI 是一个面向 GitHub PR / Issue 研发协作的全栈 AI Agent 项�
 python -m pytest app/tests/test_workflow_models.py app/tests/test_workflow_orchestrator.py -q
 ```
 
-真实模型测试使用隔离的测试数据，不连接真实 GitHub 仓库、不执行外部写操作，但会产生模型费用。配置自己的 `LLM_*`，并显式设置 `DEVFLOW_RUN_LIVE_LLM=1` 后运行：
+真实模型测试使用隔离的测试数据，不连接真实 GitHub 仓库、不执行外部写操作，但会产生模型费用。配置自己的 `LLM_*`，并显式设置 `REPODESK_RUN_LIVE_LLM=1` 后运行：
 
 ```bash
 python -m pytest app/tests/test_workflow_live_models.py -v
@@ -75,6 +75,10 @@ flowchart TD
 ```
 
 ## 快速开始
+
+Windows 本地依赖安装完成后，可在项目根目录运行 `./scripts/start_repodesk.ps1` 启动前后端和 Docker 服务。
+
+从旧版升级的本地环境可在现有 `.env` 中设置 `COMPOSE_PROJECT_NAME=devflow-ai` 和 `REPODESK_VOLUME_PREFIX=devflow-ai_devflow`，继续使用原有 Docker 项目和命名卷。保留实际使用的数据库连接和 Milvus 集合配置。
 
 ```bash
 cp .env.example .env
@@ -119,7 +123,7 @@ npm run dev
 
 评测每条用例使用当前仓库关系库输入的可丢弃副本，保留来源 UUID 与知识库配置，不复制正式聊天历史或其他仓库。Agent、工具、记忆检索与运行时写入使用该副本；工作区文件和向量召回仍读取现有来源，不代表冻结了外部服务。聊天证据按会话重建，不会删除其他会话或仓库共享证据。后台评测与聊天准备阶段的阻塞操作均不在 API 事件循环上执行。
 
-在 `backend` 目录运行 `python -m pytest app/tests/test_concurrency_regressions.py -q` 可执行 SQLite 并发回归。需要验证真实 PostgreSQL 的锁等待和跨进程互斥时，为独立测试数据库设置 `DEVFLOW_TEST_POSTGRES_URL` 后运行同一命令；测试会创建并清理专属临时 schema，不调用真实模型或 GitHub。
+在 `backend` 目录运行 `python -m pytest app/tests/test_concurrency_regressions.py -q` 可执行 SQLite 并发回归。需要验证真实 PostgreSQL 的锁等待和跨进程互斥时，为独立测试数据库设置 `REPODESK_TEST_POSTGRES_URL` 后运行同一命令；测试会创建并清理专属临时 schema，不调用真实模型或 GitHub。
 
 这些后台任务仍在后端进程内运行，并非持久任务队列。正常取消评测会保存中断状态；进程被强制终止时，旧评测仍可能保留 `queued/running`，需确认原进程已退出后重新提交，不能把旧状态当作任务仍在执行。
 
@@ -159,7 +163,7 @@ POST /api/rag/{repo_id}/reindex
 
 ## ChatAgent RAGAS 评测
 
-完整源码包已附带第 15.2 节的 5 条固定评测题和 4 份配套知识文档，不需要另找第 15 章下载包。先在解压后的 `DevFlow-AI` 根目录运行 `python scripts/prepare_eval_data.py --check` 核对文件；后端就绪后，使用后端虚拟环境的 Python 运行 `scripts/prepare_eval_data.py --demo-repo` 导入知识并确认套件 `ready=true`。已有仓库可以改用 `--repo-id <仓库UUID>`。安装、导入、运行和失败排查的完整步骤见 [固定评测集操作说明](docs/datas/README.md)。
+完整源码包已附带第 15.2 节的 5 条固定评测题和 4 份配套知识文档，不需要另找第 15 章下载包。先在解压后的 `RepoDesk` 根目录运行 `python scripts/prepare_eval_data.py --check` 核对文件；后端就绪后，使用后端虚拟环境的 Python 运行 `scripts/prepare_eval_data.py --demo-repo` 导入知识并确认套件 `ready=true`。已有仓库可以改用 `--repo-id <仓库UUID>`。安装、导入、运行和失败排查的完整步骤见 [固定评测集操作说明](docs/datas/README.md)。
 
 启动主应用后打开 `http://127.0.0.1:3000/evals`，选择仓库、固定评测集和 Top-K，再点击“运行固定 RAGAS 评测”。评测会在隔离会话中真实运行生产 ChatAgent 和工具集，收集预检索与 Agent 二次检索证据，然后使用 Ragas 0.4 Collections API 计算 Context Precision、Context Recall、Faithfulness、Answer Relevancy 和 Agent Goal Accuracy。结果会保存评测集 Hash、阈值、逐题工具轨迹、检索证据、硬规则与失败诊断，便于对同一基线做回归。
 
@@ -173,7 +177,7 @@ Content-Type: application/json
   "repo_id": "<repository-uuid>",
   "run_judge": true,
   "top_k": 5,
-  "suite_id": "devflow-real-project-rag-baseline"
+  "suite_id": "repodesk-real-project-rag-baseline"
 }
 ```
 

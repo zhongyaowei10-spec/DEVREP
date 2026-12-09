@@ -2,6 +2,8 @@
 # 阅读方法：先看准备的数据/替身，再看调用入口，最后看 assert 锁定的行为；本文件断言保持原样。
 import os
 
+import pytest
+
 os.environ.setdefault("DATABASE_URL", "sqlite+pysqlite:///:memory:")
 
 from sqlalchemy import create_engine
@@ -19,8 +21,8 @@ def _db_session():
     return sessionmaker(bind=engine)()
 
 
-def _write_allowlist_config(project) -> None:
-    config_dir = project / ".devflow"
+def _write_allowlist_config(project, config_name=".repodesk") -> None:
+    config_dir = project / config_name
     config_dir.mkdir(parents=True, exist_ok=True)
     (config_dir / "index.yml").write_text(
         """version: 1
@@ -89,7 +91,8 @@ def test_project_index_state_reports_stale_when_files_change(tmp_path) -> None:
     assert get_project_index_state(db, repo)["status"] == "stale"
 
 
-def test_allowlist_rescan_removes_course_docs_from_rag_evidence_and_graph(tmp_path) -> None:
+@pytest.mark.parametrize("config_name", [".repodesk", ".devflow"])
+def test_allowlist_rescan_removes_course_docs_from_rag_evidence_and_graph(tmp_path, config_name) -> None:
     project = tmp_path / "demo"
     (project / "docs" / "architecture").mkdir(parents=True)
     (project / "docs" / "course").mkdir(parents=True)
@@ -121,7 +124,7 @@ def test_allowlist_rescan_removes_course_docs_from_rag_evidence_and_graph(tmp_pa
         for doc in db.query(Document).filter(Document.repo_id == repo.id, Document.source_type == "project_doc").all()
     )
 
-    _write_allowlist_config(project)
+    _write_allowlist_config(project, config_name)
     state = scan_project_index(db, repo)
 
     indexed_paths = {

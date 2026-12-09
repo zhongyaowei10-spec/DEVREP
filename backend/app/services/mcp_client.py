@@ -56,7 +56,7 @@ class StdioMcpClient:
             {
                 "protocolVersion": "2024-11-05",
                 "capabilities": {},
-                "clientInfo": {"name": "devflow-web-agent", "version": "0.1.0"},
+                "clientInfo": {"name": "repodesk-web-agent", "version": "0.1.0"},
             },
         )
 

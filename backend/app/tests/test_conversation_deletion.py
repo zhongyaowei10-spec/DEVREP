@@ -39,7 +39,7 @@ def _db_session():
 
 def test_delete_conversation_removes_session_memory_and_workflow_dependencies() -> None:
     db = _db_session()
-    repo = Repository(owner="devflow", name="conversation-delete", full_name=f"devflow/{uuid.uuid4().hex}")
+    repo = Repository(owner="repodesk", name="conversation-delete", full_name=f"repodesk/{uuid.uuid4().hex}")
     db.add(repo)
     db.flush()
     target = Conversation(repo_id=repo.id, title="hi，你好")

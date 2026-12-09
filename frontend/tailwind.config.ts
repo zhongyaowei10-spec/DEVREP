@@ -6,10 +6,10 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        ink: "#17212b",
-        panel: "#f7f9fb",
-        line: "#d8e0e8",
-        accent: "#0f766e",
+        ink: "#252034",
+        panel: "#f5f3f7",
+        line: "#dfd9e6",
+        accent: "#634caf",
         warn: "#b45309"
       }
     }

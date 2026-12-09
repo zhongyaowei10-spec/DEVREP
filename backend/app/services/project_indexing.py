@@ -22,7 +22,8 @@ from app.services.rag.vector_store import DocumentPayload, replace_documents, st
 
 PROJECT_INDEX_SOURCE_TYPES = ["project_overview", "project_doc", "project_manifest"]
 PROJECT_INDEX_STATUSES = {"missing", "stale", "building", "ready", "failed"}
-PROJECT_INDEX_CONFIG_PATH = Path(".devflow/index.yml")
+PROJECT_INDEX_CONFIG_PATH = Path(".repodesk/index.yml")
+LEGACY_PROJECT_INDEX_CONFIG_PATH = Path(".devflow/index.yml")
 PROJECT_INDEX_MODES = {"auto", "allowlist"}
 
 AUTHORITATIVE_TOP_LEVEL = {"README", "ARCHITECTURE", "CONTRIBUTING"}
@@ -203,13 +204,16 @@ def load_project_index_policy(root: Path) -> ProjectIndexPolicy:
     root = root.resolve()
     config_path = root / PROJECT_INDEX_CONFIG_PATH
     if not config_path.is_file():
+        config_path = root / LEGACY_PROJECT_INDEX_CONFIG_PATH
+    if not config_path.is_file():
         return ProjectIndexPolicy()
+    config_name = config_path.relative_to(root).as_posix()
     try:
         raw = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
     except (OSError, UnicodeError, yaml.YAMLError) as exc:
-        raise ValueError(f"Could not read {PROJECT_INDEX_CONFIG_PATH.as_posix()}: {exc}") from exc
+        raise ValueError(f"Could not read {config_name}: {exc}") from exc
     if not isinstance(raw, dict):
-        raise ValueError(f"{PROJECT_INDEX_CONFIG_PATH.as_posix()} must contain a YAML object")
+        raise ValueError(f"{config_name} must contain a YAML object")
     version = raw.get("version", 1)
     if version != 1:
         raise ValueError(f"Unsupported project index config version: {version}")
@@ -231,7 +235,7 @@ def load_project_index_policy(root: Path) -> ProjectIndexPolicy:
         include=include,
         exclude=exclude,
         include_manifests=include_manifests,
-        config_path=PROJECT_INDEX_CONFIG_PATH.as_posix(),
+        config_path=config_name,
     )
 
 

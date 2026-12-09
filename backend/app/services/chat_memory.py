@@ -304,7 +304,7 @@ class MessageStore:
                 if call_id:
                     native_result_ids.add(str(call_id))
                 meta.setdefault("recovery", {
-                    "tool": "devflow_get_thread_context", "message_id": str(row.id),
+                    "tool": "repodesk_get_thread_context", "message_id": str(row.id),
                 })
             if row.role == "assistant" and meta.get("subtype") != "tool_result":
                 session = sessions.get(row.id)
@@ -331,7 +331,7 @@ class MessageStore:
                     event_meta = event_meta if isinstance(event_meta, dict) else {}
                     # 有封存会话时保留精确回读入口；旧元数据模式则保留原工具及参数，便于重新取数。
                     recovery = (
-                        {"tool": "devflow_read_session_events", "session_id": str(session.id), "include_transcript": True}
+                        {"tool": "repodesk_read_session_events", "session_id": str(session.id), "include_transcript": True}
                         if session else {"tool": tool_name, "arguments": arguments}
                     )
                     projected.append({
@@ -685,7 +685,7 @@ class ContextAssembler:
                 transcript_ref = (boundary.meta or {}).get("transcript_ref") or {}
                 rehydration = (boundary.meta or {}).get("rehydration") or {}
                 recovery_hint = (
-                    "\nExact transcript recovery: call devflow_get_thread_context with this conversation"
+                    "\nExact transcript recovery: call repodesk_get_thread_context with this conversation"
                     if transcript_ref
                     else ""
                 )
@@ -1126,7 +1126,7 @@ class ProgressiveContextManager:
                 "transcript_ref": {
                     "repo_id": str(repo.id),
                     "conversation_id": str(conversation.id),
-                    "tool": "devflow_get_thread_context",
+                    "tool": "repodesk_get_thread_context",
                 },
                 "messages_summarized": len(summarized_rows),
                 "messages_preserved": len(keep_rows),
@@ -1201,8 +1201,8 @@ class ProgressiveContextManager:
             "active_skills": active_skills,
             "recent_tools": recent_tools,
             "recovery": {
-                "exact_transcript_tool": "devflow_get_thread_context",
-                "sealed_session_tool": "devflow_read_session_events",
+                "exact_transcript_tool": "repodesk_get_thread_context",
+                "sealed_session_tool": "repodesk_read_session_events",
             },
         }
 
@@ -1539,7 +1539,7 @@ class MemoryTools:
             self.db,
             repo_id=self.repo_id,
             conversation_id=self.conversation_id,
-            tool_name="devflow_search_evidence",
+            tool_name="repodesk_search_evidence",
             query=query,
             results=results,
             citations=citations,
@@ -1645,7 +1645,7 @@ class MemoryTools:
             self.db,
             repo_id=self.repo_id,
             conversation_id=self.conversation_id,
-            tool_name="devflow_get_thread_context",
+            tool_name="repodesk_get_thread_context",
             query=keyword or str(message_id or ""),
             results=results,
             citations=citations,
@@ -1738,7 +1738,7 @@ class MemoryTools:
             self.db,
             repo_id=self.repo_id,
             conversation_id=self.conversation_id,
-            tool_name="devflow_read_session_events",
+            tool_name="repodesk_read_session_events",
             query=str(session_id or "latest sessions"),
             results=results,
             citations=citations,

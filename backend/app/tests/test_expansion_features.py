@@ -319,7 +319,8 @@ def test_ci_analysis_redacts_semantic_queries_but_keeps_local_code_context(monke
     assert all("[REDACTED]" in query for query in semantic_calls)
 
 
-def test_cleanup_pr_snapshots_removes_old_dirs_and_code_graph(tmp_path, monkeypatch) -> None:
+@pytest.mark.parametrize("metadata_name", [".repodesk-pr-snapshot.json", ".devflow-pr-snapshot.json"])
+def test_cleanup_pr_snapshots_removes_old_dirs_and_code_graph(tmp_path, monkeypatch, metadata_name) -> None:
     monkeypatch.setattr(settings, "milvus_enabled", False)
     reset_milvus_store_cache()
     checkout_root = tmp_path / "checkouts"
@@ -328,7 +329,7 @@ def test_cleanup_pr_snapshots_removes_old_dirs_and_code_graph(tmp_path, monkeypa
     repo = _repo(db)
     snapshot_dir = checkout_root / "worktrees" / str(repo.id) / "pr-1-local__demo"
     snapshot_dir.mkdir(parents=True)
-    (snapshot_dir / ".devflow-pr-snapshot.json").write_text(
+    (snapshot_dir / metadata_name).write_text(
         '{"updated_at": "'
         + (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
         + '", "pr_id": "00000000-0000-0000-0000-000000000123"}',

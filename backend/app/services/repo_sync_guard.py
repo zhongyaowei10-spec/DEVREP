@@ -21,6 +21,7 @@ def _busy() -> HTTPException:
 
 
 def _advisory_key(repo_id: UUID) -> int:
+    # Processes started before and after the rename must take the same lock.
     return int.from_bytes(hashlib.blake2b(b"devflow:repo-sync:" + repo_id.bytes, digest_size=8).digest(), "big", signed=True)
 
 
